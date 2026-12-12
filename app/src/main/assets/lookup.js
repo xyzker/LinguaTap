@@ -274,6 +274,45 @@
     return { node: node, start: start, end: end, word: word };
   }
 
+  /** How far a tap may land outside a word's own box and still count as that word. */
+  var WORD_TAP_SLOP = 5;
+
+  /** Every box the word is painted in; a word that wraps has more than one. */
+  function wordClientRects(info) {
+    var out = [];
+    try {
+      var range = document.createRange();
+      range.setStart(info.node, info.start);
+      range.setEnd(info.node, Math.min(info.end, (info.node.nodeValue || '').length));
+      var rects = range.getClientRects();
+      for (var i = 0; i < rects.length; i++) {
+        if (rects[i].width || rects[i].height) out.push(rects[i]);
+      }
+    } catch (e) { /* no rects */ }
+    return out;
+  }
+
+  /*
+   * A tap on blank space belongs to the page, not to Learn mode.
+   *
+   * A line box spans the whole text column, so the caret API snaps a tap far to
+   * the right of a short line's last glyph onto that line's final word (30px out
+   * is normal). Claiming those taps swallowed the page's own click: a post that
+   * opens when its blank space is tapped would not open in Learn mode. A lookup
+   * therefore only happens when the finger is really on the word's own box.
+   */
+  function isOnWord(info, x, y) {
+    var rects = wordClientRects(info);
+    for (var i = 0; i < rects.length; i++) {
+      var rect = rects[i];
+      if (x >= rect.left - WORD_TAP_SLOP && x <= rect.right + WORD_TAP_SLOP &&
+          y >= rect.top - WORD_TAP_SLOP && y <= rect.bottom + WORD_TAP_SLOP) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ---- The sentence around the word --------------------------------------
 
   var BLOCK_TAGS = /^(P|LI|TD|TH|DD|DT|BLOCKQUOTE|FIGCAPTION|ARTICLE|SECTION|DIV|H1|H2|H3|H4|H5|H6|PRE|MAIN|ASIDE|HEADER|FOOTER|ADDRESS)$/;
@@ -366,6 +405,43 @@
     marks = [];
   }
 
+  /*
+   * Where an overlay's coordinates have to be written.
+   *
+   * A CSS `zoom` (the More menu's +/- buttons apply one to <html>, and some
+   * pages zoom themselves) is a CSSOM trap: an overlay added inside the zoomed
+   * subtree is drawn `zoom` times bigger than the numbers it is given, while
+   * getBoundingClientRect reports either zoomed pixels (new WebViews) or plain
+   * layout pixels (old ones). The old code copied the rect straight into
+   * left/top/width, so the highlight was drawn zoom² away from its word.
+   *
+   * A probe in exactly the overlay's coordinate space measures the factor that
+   * turns a measured rect into a usable offset, plus the scroll offset in that
+   * same space, so a highlight stays on its word at any zoom on either kind of
+   * WebView.
+   */
+  function overlaySpace() {
+    try {
+      var probe = document.createElement('div');
+      probe.setAttribute('data-linguatap-ui', '');
+      // Inline !important beats any page rule, so the probe really is 100px wide.
+      probe.style.cssText =
+        'position:absolute!important;left:0!important;top:0!important;' +
+        'width:100px!important;height:1px!important;margin:0!important;' +
+        'padding:0!important;border:0!important;zoom:1!important;' +
+        'display:block!important;visibility:hidden!important;' +
+        'pointer-events:none!important;';
+      (document.documentElement || document.body).appendChild(probe);
+      var box = probe.getBoundingClientRect();
+      if (probe.parentNode) probe.parentNode.removeChild(probe);
+      var scale = box.width > 0 ? box.width / 100 : 1;
+      if (!isFinite(scale) || scale <= 0) scale = 1;
+      return { scale: scale, scrollLeft: -box.left, scrollTop: -box.top };
+    } catch (e) {
+      return { scale: 1, scrollLeft: window.pageXOffset, scrollTop: window.pageYOffset };
+    }
+  }
+
   function paint(info) {
     clearMarks();
     try {
@@ -374,6 +450,7 @@
       range.setEnd(info.node, info.end);
       var rects = range.getClientRects();
       var target = document.documentElement || document.body;
+      var space = overlaySpace();
       for (var i = 0; i < rects.length; i++) {
         var rect = rects[i];
         if (rect.width < 1 || rect.height < 1) continue;
@@ -381,13 +458,13 @@
         mark.setAttribute('data-linguatap-ui', '');
         mark.style.cssText =
           'position:absolute;' +
-          'left:' + (rect.left + window.pageXOffset) + 'px;' +
-          'top:' + (rect.top + window.pageYOffset) + 'px;' +
-          'width:' + rect.width + 'px;' +
-          'height:' + rect.height + 'px;' +
+          'left:' + ((rect.left + space.scrollLeft) / space.scale) + 'px;' +
+          'top:' + ((rect.top + space.scrollTop) / space.scale) + 'px;' +
+          'width:' + (rect.width / space.scale) + 'px;' +
+          'height:' + (rect.height / space.scale) + 'px;' +
           'background:rgba(242,166,59,0.30);' +
-          'border-bottom:2px solid rgba(242,166,59,0.85);' +
-          'border-radius:3px;' +
+          'border-bottom:' + (2 / space.scale) + 'px solid rgba(242,166,59,0.85);' +
+          'border-radius:' + (3 / space.scale) + 'px;' +
           'pointer-events:none;' +
           'z-index:2147483645;';
         target.appendChild(mark);
@@ -471,6 +548,8 @@
     if (!caret) return;
     var info = wordAt(caret.node, caret.offset);
     if (!info) return;
+    // Blank space around the text keeps the page's behavior: open the post, follow the row.
+    if (!isOnWord(info, event.clientX, event.clientY)) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -511,6 +590,11 @@
 
   function positionPill(box) {
     if (!pill) return;
+    // The pill lives inside the (possibly zoomed) root, so it counter-zooms itself back
+    // to its own size on screen and keeps its offsets in the space the rect is measured
+    // in; without that, a page at 200% drew a 192px-wide pill far from the selection.
+    var space = overlaySpace();
+    pill.style.zoom = String(1 / space.scale);
     var width = 96;
     var height = 38;
     var margin = 8;

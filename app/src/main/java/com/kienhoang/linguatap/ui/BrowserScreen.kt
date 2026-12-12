@@ -731,12 +731,15 @@ internal fun BrowserScreen(
             customView.value != null -> hideCustomView()
             lookup.visible -> viewModel.closeLookup()
             tabsOpen -> tabsOpen = false
-            fullscreen -> fullscreen = false
             editing -> {
                 focusManager.clearFocus()
                 addressField = TextFieldValue(displayAddress(currentUrl))
             }
+            // Full screen is chrome, not a history entry: a back gesture (or the button)
+            // walks the page history first, and only leaves full screen once the page has
+            // nowhere left to go. The exit button stays available at all times.
             activeTab?.webView?.canGoBack() == true -> activeTab.webView.goBack()
+            fullscreen -> fullscreen = false
             else -> activity?.finish()
         }
     }
