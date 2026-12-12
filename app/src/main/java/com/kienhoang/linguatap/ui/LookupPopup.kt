@@ -2,7 +2,10 @@ package com.kienhoang.linguatap.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Close
@@ -47,9 +51,9 @@ import com.kienhoang.linguatap.R
 import com.kienhoang.linguatap.lookup.LookupProblem
 
 /**
- * The word card as a floating popup, placed above the tapped word when there is room and below
- * it otherwise. It replaces the bottom sheet: the page stays visible and the add-to-vocabulary
- * action is the bookmark at the top, as in dual-sub-replay's word bar.
+ * The word card as a compact floating popup. Pronunciation sits inline after the word, meanings,
+ * the page sentence and examples use tighter type and spacing so the whole card fits without
+ * scrolling most of the time.
  */
 @Composable
 internal fun LookupPopup(
@@ -64,11 +68,11 @@ internal fun LookupPopup(
     if (!state.visible) return
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
-    val marginPx = with(density) { 12.dp.roundToPx() }
-    val gapPx = with(density) { 10.dp.roundToPx() }
-    val cardWidth = minOf(380.dp, (configuration.screenWidthDp.dp - 24.dp).coerceAtLeast(240.dp))
-    val maxHeight = minOf(480.dp, configuration.screenHeightDp.dp * 0.78f)
-    val bodyMaxHeight = (maxHeight - 92.dp).coerceAtLeast(160.dp)
+    val marginPx = with(density) { 10.dp.roundToPx() }
+    val gapPx = with(density) { 8.dp.roundToPx() }
+    val cardWidth = minOf(360.dp, (configuration.screenWidthDp.dp - 20.dp).coerceAtLeast(240.dp))
+    val maxHeight = minOf(400.dp, configuration.screenHeightDp.dp * 0.7f)
+    val bodyMaxHeight = (maxHeight - 54.dp).coerceAtLeast(150.dp)
     // Position the card as if it were already full height: the loading card and the
     // finished card then share one top edge, so the bookmark never moves under the finger.
     val placementHeightPx = with(density) { maxHeight.roundToPx() }
@@ -91,17 +95,19 @@ internal fun LookupPopup(
     ) {
         Surface(
             modifier = Modifier.width(cardWidth),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 3.dp,
-            shadowElevation = 14.dp,
+            shadowElevation = 12.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column {
                 PopupHeader(
                     word = word,
+                    ipa = state.entry?.ipa,
                     saved = saved,
                     loading = state.loading,
+                    onSpeak = { onSpeak(word) },
                     onSave = onSave,
                     onOpenVocabulary = onOpenVocabulary,
                     onClose = onDismiss,
@@ -110,36 +116,45 @@ internal fun LookupPopup(
                     Modifier
                         .heightIn(max = bodyMaxHeight)
                         .verticalScroll(rememberScrollState())
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PronouncePill(state.entry?.ipa, onSpeak = { onSpeak(word) })
                     if (state.loading) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
+                        Row(
+                            Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 stringResource(R.string.lookup_loading, state.query),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     } else {
-                        if (state.entry == null) {
+                        val entry = state.entry
+                        if (entry == null) {
                             ProblemBlock(state.problem, onRetry)
                         } else {
                             MeaningSections(
-                                meanings = state.entry.meanings,
+                                meanings = entry.meanings,
                                 translation = null,
+                                compact = true,
                             )
                         }
                         state.contextSentence?.let { sentence ->
                             ContextSection(
                                 sentence = sentence,
                                 onSpeak = { onSpeak(sentence) },
+                                compact = true,
                             )
                         }
-                        ExamplesSection(state.entry?.examples.orEmpty(), onSpeak)
+                        ExamplesSection(
+                            state.entry?.examples.orEmpty(),
+                            onSpeak,
+                            compact = true,
+                        )
                     }
                 }
             }
@@ -147,47 +162,102 @@ internal fun LookupPopup(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PopupHeader(
     word: String,
+    ipa: String?,
     saved: Boolean,
     loading: Boolean,
+    onSpeak: () -> Unit,
     onSave: () -> Unit,
     onOpenVocabulary: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.Top,
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 2.dp),
     ) {
-        Text(
-            word,
-            modifier = Modifier.weight(1f).padding(top = 6.dp),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        IconButton(
-            onClick = if (saved) onOpenVocabulary else onSave,
-            enabled = saved || !loading,
+        Row(Modifier.align(Alignment.TopEnd)) {
+            IconButton(
+                onClick = if (saved) onOpenVocabulary else onSave,
+                enabled = saved || !loading,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkAdd,
+                    contentDescription =
+                        stringResource(
+                            if (saved) R.string.saved_in_vocabulary else R.string.add_to_vocabulary,
+                        ),
+                    tint =
+                        when {
+                            saved -> colors.primary
+                            loading -> colors.onSurfaceVariant.copy(alpha = 0.35f)
+                            else -> colors.onSurfaceVariant
+                        },
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.close),
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(end = 68.dp, top = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                word,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PronounceInline(ipa = ipa, onSpeak = onSpeak)
+        }
+    }
+}
+
+/** The speaker and IPA directly after the word, instead of a pill on its own line. */
+@Composable
+private fun PronounceInline(
+    ipa: String?,
+    onSpeak: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onSpeak,
+        shape = RoundedCornerShape(50),
+        color = colors.surfaceVariant,
+        contentColor = colors.primary,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkAdd,
-                contentDescription =
-                    stringResource(
-                        if (saved) R.string.saved_in_vocabulary else R.string.add_to_vocabulary,
-                    ),
-                tint =
-                    when {
-                        saved -> MaterialTheme.colorScheme.primary
-                        loading -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = stringResource(R.string.pronounce),
+                modifier = Modifier.size(14.dp),
             )
-        }
-        IconButton(onClick = onClose) {
-            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.close))
+            Spacer(Modifier.width(3.dp))
+            Text(
+                ipa ?: stringResource(R.string.listen),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -205,7 +275,7 @@ private fun ProblemBlock(
             else -> stringResource(R.string.no_definition)
         }
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color =
             if (problem == LookupProblem.OFFLINE || problem == LookupProblem.NETWORK) {
                 colors.errorContainer.copy(alpha = 0.45f)
@@ -215,8 +285,8 @@ private fun ProblemBlock(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (problem == LookupProblem.OFFLINE || problem == LookupProblem.NETWORK) {
@@ -224,21 +294,21 @@ private fun ProblemBlock(
                         Icons.Outlined.CloudOff,
                         contentDescription = null,
                         tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                 }
                 Text(
                     message,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurface,
                     fontWeight = FontWeight.Medium,
                 )
             }
             if (problem == LookupProblem.OFFLINE || problem == LookupProblem.NETWORK) {
                 TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(stringResource(R.string.retry))
                 }
             }

@@ -14,6 +14,36 @@
 (function () {
   'use strict';
 
+  /*
+   * Some sites (X is one) ask for maximum-scale=1 and user-scalable=no, which
+   * turns off both pinch zoom and WebView.zoomIn()/zoomOut(). A reader must be
+   * able to enlarge the text, so the viewport meta is rewritten as soon as it
+   * appears, and again whenever the helper is re-injected after a navigation.
+   */
+  (function relaxViewport() {
+    function relax() {
+      var meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) return false;
+      var content = meta.getAttribute('content') || '';
+      var next = content
+        .replace(/user-scalable\s*=\s*(no|0)/ig, 'user-scalable=yes')
+        .replace(/maximum-scale\s*=\s*[\d.]+/ig, 'maximum-scale=5.0');
+      if (next !== content) meta.setAttribute('content', next);
+      return true;
+    }
+    if (relax() || window.__linguatapViewportWatched) return;
+    window.__linguatapViewportWatched = true;
+    var observer = new MutationObserver(function () {
+      if (relax()) observer.disconnect();
+    });
+    if (document.documentElement) {
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    document.addEventListener('DOMContentLoaded', function () { relax(); observer.disconnect(); }, { once: true });
+    window.addEventListener('load', function () { relax(); observer.disconnect(); }, { once: true });
+    setTimeout(function () { relax(); observer.disconnect(); }, 3000);
+  })();
+
   if (window.__linguatapInstalled) return;
   if (window.top !== window) return; // top document only: no iframe surprises
   window.__linguatapInstalled = true;

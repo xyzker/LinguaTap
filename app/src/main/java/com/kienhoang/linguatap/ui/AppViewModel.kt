@@ -5,6 +5,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kienhoang.linguatap.R
+import com.kienhoang.linguatap.data.BookmarksRepository
+import com.kienhoang.linguatap.data.BrowserSession
 import com.kienhoang.linguatap.data.SavedEntry
 import com.kienhoang.linguatap.data.SettingsStore
 import com.kienhoang.linguatap.data.VocabularyRepository
@@ -81,6 +83,7 @@ private data class LookupPayload(
 internal class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val settings = SettingsStore(application)
     private val vocabulary = VocabularyRepository(application)
+    private val bookmarks = BookmarksRepository(application)
     private val pronouncer = Pronouncer(application)
     private val lookups = LookupRepository()
 
@@ -94,6 +97,9 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     val lookup = _lookup.asStateFlow()
 
     val vocabularyEntries = vocabulary.entries
+
+    /** Saved page bookmarks, newest first. */
+    val bookmarkPages = bookmarks.bookmarks
 
     private val _openUrl = MutableStateFlow<UrlRequest?>(null)
     val openUrlRequest = _openUrl.asStateFlow()
@@ -206,6 +212,30 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     fun openSourcePage(url: String?) {
         if (url == null || !isHttpUrl(url)) return
         requestOpenUrl(url)
+    }
+
+    /** Adds the current page to the bookmarks, or removes it when the star is already filled. */
+    fun toggleBookmark(
+        url: String,
+        title: String,
+    ) {
+        if (!isHttpUrl(url)) return
+        val added = bookmarks.toggle(url, title)
+        message(if (added) R.string.bookmark_added else R.string.bookmark_removed)
+    }
+
+    fun deleteBookmark(url: String) {
+        bookmarks.delete(url)
+        message(R.string.bookmark_removed)
+    }
+
+    fun restoredSession(): BrowserSession? = settings.restoredSession()
+
+    fun saveSession(
+        urls: List<String>,
+        activeIndex: Int,
+    ) {
+        settings.saveSession(urls, activeIndex)
     }
 
     fun notify(@StringRes text: Int) {

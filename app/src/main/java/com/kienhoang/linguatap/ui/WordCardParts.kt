@@ -122,8 +122,12 @@ internal fun MeaningSections(
     meanings: List<DictionaryMeaning>,
     translation: String?,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
+    ) {
         if (meanings.isEmpty()) {
             if (translation != null) {
                 Text(
@@ -134,7 +138,7 @@ internal fun MeaningSections(
                 )
                 Text(
                     translation,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             } else {
@@ -152,15 +156,15 @@ internal fun MeaningSections(
             }
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 if (group.partOfSpeech.isNotBlank()) {
-                    PartOfSpeechChip(group.partOfSpeech)
+                    PartOfSpeechChip(group.partOfSpeech, compact)
                 }
                 Text(
                     group.meanings.joinToString("；"),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
@@ -170,7 +174,10 @@ internal fun MeaningSections(
 }
 
 @Composable
-private fun PartOfSpeechChip(text: String) {
+private fun PartOfSpeechChip(
+    text: String,
+    compact: Boolean = false,
+) {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
@@ -178,9 +185,9 @@ private fun PartOfSpeechChip(text: String) {
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelMedium,
+            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 3.dp),
         )
     }
 }
@@ -191,42 +198,50 @@ internal fun ContextSection(
     translation: String? = null,
     onSpeak: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (compact) 12.dp else 14.dp),
         color = colors.surfaceVariant.copy(alpha = 0.6f),
         border = BorderStroke(1.dp, colors.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(start = 2.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)) {
-            IconButton(onClick = onSpeak, modifier = Modifier.size(36.dp)) {
+        Row(
+            Modifier.padding(
+                start = 2.dp,
+                end = if (compact) 10.dp else 12.dp,
+                top = if (compact) 2.dp else 4.dp,
+                bottom = if (compact) 8.dp else 12.dp,
+            ),
+        ) {
+            IconButton(onClick = onSpeak, modifier = Modifier.size(if (compact) 30.dp else 36.dp)) {
                 Icon(
                     Icons.AutoMirrored.Filled.VolumeUp,
                     contentDescription = stringResource(R.string.pronounce_sentence),
                     tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(if (compact) 17.dp else 19.dp),
                 )
             }
             Column(
-                Modifier.weight(1f).padding(top = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.weight(1f).padding(top = if (compact) 4.dp else 5.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
             ) {
                 Text(
                     stringResource(R.string.on_this_page),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = colors.primary,
                 )
                 Text(
                     sentence,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                     color = colors.onSurface,
                 )
                 if (translation != null) {
                     Text(
                         translation,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
@@ -240,16 +255,25 @@ internal fun ExamplesSection(
     examples: List<DictionaryExample>,
     onSpeak: (String) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     if (examples.isEmpty()) return
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+    ) {
         Text(
             stringResource(R.string.examples),
-            style = MaterialTheme.typography.titleSmall,
+            style =
+                if (compact) {
+                    MaterialTheme.typography.labelLarge
+                } else {
+                    MaterialTheme.typography.titleSmall
+                },
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
         )
-        examples.forEach { example -> ExampleCard(example, onSpeak) }
+        examples.forEach { example -> ExampleCard(example, onSpeak, compact) }
     }
 }
 
@@ -257,26 +281,37 @@ internal fun ExamplesSection(
 private fun ExampleCard(
     example: DictionaryExample,
     onSpeak: (String) -> Unit,
+    compact: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
         color = colors.surfaceVariant.copy(alpha = 0.5f),
         border = BorderStroke(1.dp, colors.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(start = 2.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)) {
-            IconButton(onClick = { onSpeak(example.english) }, modifier = Modifier.size(36.dp)) {
+        Row(
+            Modifier.padding(
+                start = 2.dp,
+                end = if (compact) 8.dp else 12.dp,
+                top = if (compact) 2.dp else 4.dp,
+                bottom = if (compact) 6.dp else 8.dp,
+            ),
+        ) {
+            IconButton(
+                onClick = { onSpeak(example.english) },
+                modifier = Modifier.size(if (compact) 30.dp else 36.dp),
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.VolumeUp,
                     contentDescription = stringResource(R.string.pronounce_example),
                     tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(if (compact) 17.dp else 19.dp),
                 )
             }
             Column(
-                Modifier.weight(1f).padding(top = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.weight(1f).padding(top = if (compact) 4.dp else 5.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
             ) {
                 Text(
                     highlightedSentence(example.english, example.highlight, colors.primary),
