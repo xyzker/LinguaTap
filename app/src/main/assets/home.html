@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f3d3e">
+  <title>LinguaTap — home</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fffbf5;
+      --panel: #ffffff;
+      --ink: #162b2c;
+      --muted: #617271;
+      --line: #e3ddd2;
+      --accent: #0f6d6a;
+      --accent-soft: #e4f3f0;
+      --warm: #b46b12;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0a1416;
+        --panel: #112022;
+        --ink: #e9f2ef;
+        --muted: #9aadaa;
+        --line: #24383a;
+        --accent: #69d3c8;
+        --accent-soft: #143433;
+        --warm: #f2b45c;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      padding: 28px 20px 48px;
+      max-width: 680px;
+      margin: 0 auto;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .logo {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: #0f3d3e;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+    }
+    .logo svg { width: 30px; height: 30px; }
+    h1 {
+      font-size: 30px;
+      letter-spacing: -0.8px;
+      margin: 0;
+      font-weight: 750;
+    }
+    .tagline {
+      color: var(--muted);
+      margin: 2px 0 26px;
+      font-size: 15px;
+    }
+    .search {
+      display: flex;
+      gap: 8px;
+      margin: 0 0 26px;
+    }
+    .search input {
+      min-width: 0;
+      flex: 1;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--ink);
+      border-radius: 14px;
+      padding: 13px 16px;
+      font-size: 16px;
+      outline: none;
+    }
+    .search input:focus { border-color: var(--accent); }
+    .search button {
+      border: 0;
+      background: var(--accent);
+      color: var(--bg);
+      border-radius: 14px;
+      padding: 0 18px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .hint {
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+      color: var(--accent);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 14px;
+      line-height: 1.45;
+      margin-bottom: 24px;
+    }
+    .hint strong { font-weight: 750; }
+    h2 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--muted);
+      margin: 28px 0 12px;
+      font-weight: 700;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 18px 18px 16px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      letter-spacing: -0.25px;
+    }
+    .card p { margin: 0 0 12px; }
+    .card p:last-child { margin-bottom: 0; }
+    .accent { color: var(--warm); font-weight: 650; }
+    .links {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .link {
+      display: block;
+      text-decoration: none;
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 13px 14px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .link span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 400;
+      margin-top: 2px;
+    }
+    .foot {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+      margin-top: 32px;
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <path fill="#fffbf5" d="M30 34h48a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H56L43 86V74H30a10 10 0 0 1-10-10V44a10 10 0 0 1 10-10Z"/>
+        <path fill="#f2a63b" d="M31 47h46v4H31Zm0 9h36v4H31Zm0 9h42v4H31Z"/>
+      </svg>
+    </div>
+    <h1>LinguaTap</h1>
+  </div>
+  <p class="tagline">Read the web. Tap a word. Keep it.</p>
+
+  <form class="search" action="https://www.bing.com/search" method="get">
+    <input type="search" name="q" placeholder="Search the web" aria-label="Search the web" autocomplete="off">
+    <button type="submit">Go</button>
+  </form>
+
+  <div class="hint">
+    <strong>Learn mode is on?</strong> Tap any English word to see its Chinese meanings, pronunciation and examples.
+    Long-press and drag to select a phrase.
+  </div>
+
+  <h2>Try it on this page</h2>
+  <div class="card">
+    <h3>The luck of reading</h3>
+    <p>There is a particular <span class="accent">serendipity</span> in learning a language through the things you already love. You open an article about music, a recipe, or a football match, and a word you have never seen waits quietly in the middle of a sentence.</p>
+    <p>Curiosity does the rest. You tap it, hear it, and read one honest example. The next time the word appears, it feels less like a stranger and more like a small discovery you made yourself.</p>
+    <p>That is the whole trick: keep reading what interests you, and let the unfamiliar words <span class="accent">accumulate</span> into a vocabulary that is truly yours.</p>
+  </div>
+
+  <h2>Places to read</h2>
+  <div class="links">
+    <a class="link" href="https://en.wikipedia.org/wiki/Special:Random">Wikipedia <span>A random article</span></a>
+    <a class="link" href="https://www.bbc.co.uk/learningenglish/">BBC Learning English <span>Short lessons</span></a>
+    <a class="link" href="https://www.gutenberg.org/">Project Gutenberg <span>Free books</span></a>
+    <a class="link" href="https://news.ycombinator.com/">Hacker News <span>Tech discussion</span></a>
+  </div>
+
+  <p class="foot">
+    Only the word or phrase you look up is sent to the dictionary service.
+    Your vocabulary book stays on this phone. Type any address above to begin browsing.
+  </p>
+</body>
+</html>

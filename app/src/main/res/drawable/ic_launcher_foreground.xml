@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A dictionary speech bubble: the app's mark. -->
+    <path
+        android:fillColor="#FFFBF5"
+        android:pathData="M30,34 H78 A10,10 0 0 1 88,44 V64 A10,10 0 0 1 78,74 H56 L43,86 V74 H30 A10,10 0 0 1 20,64 V44 A10,10 0 0 1 30,34 Z" />
+    <path
+        android:fillColor="#F2A63B"
+        android:pathData="M31,47 H77 V51 H31 Z M31,56 H67 V60 H31 Z M31,65 H73 V69 H31 Z" />
+</vector>
