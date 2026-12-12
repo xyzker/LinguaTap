@@ -93,6 +93,9 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     private val _learnMode = MutableStateFlow(settings.learnMode)
     val learnMode = _learnMode.asStateFlow()
 
+    private val _fullscreen = MutableStateFlow(settings.fullscreen)
+    val fullscreen = _fullscreen.asStateFlow()
+
     private val _lookup = MutableStateFlow(LookupUiState())
     val lookup = _lookup.asStateFlow()
 
@@ -118,6 +121,13 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
         _learnMode.value = enabled
         settings.learnMode = enabled
         message(if (enabled) R.string.learn_mode_hint else R.string.learn_mode_off_hint)
+    }
+
+    /** Persists full screen immediately so it is still on after a cold start. */
+    fun setFullscreen(enabled: Boolean) {
+        if (_fullscreen.value == enabled) return
+        _fullscreen.value = enabled
+        settings.fullscreen = enabled
     }
 
     fun openVocabulary() {
@@ -233,9 +243,10 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
 
     fun saveSession(
         urls: List<String>,
+        zooms: List<Int>,
         activeIndex: Int,
     ) {
-        settings.saveSession(urls, activeIndex)
+        settings.saveSession(urls, zooms, activeIndex)
     }
 
     fun notify(@StringRes text: Int) {

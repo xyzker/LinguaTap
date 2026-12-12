@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kienhoang.linguatap.R
+import com.kienhoang.linguatap.data.DEFAULT_ZOOM_PERCENT
 import com.kienhoang.linguatap.util.displayAddress
 import com.kienhoang.linguatap.util.hostOf
 import com.kienhoang.linguatap.util.isHomeUrl
@@ -61,6 +62,7 @@ internal class BrowserTab(
     val id: Long,
     val webView: WebView,
     private val initialUrl: String,
+    initialZoomPercent: Int = DEFAULT_ZOOM_PERCENT,
 ) {
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf("")
@@ -70,10 +72,10 @@ internal class BrowserTab(
     var progress by mutableFloatStateOf(0f)
     var failedUrl by mutableStateOf<String?>(null)
     var errorDetail by mutableStateOf<String?>(null)
-    var zoomPercent by mutableIntStateOf(100)
+    var zoomPercent by mutableIntStateOf(initialZoomPercent)
 
     /** Extra page zoom from the More menu's +/- buttons; native pinch uses the WebView scale. */
-    var cssZoom by mutableFloatStateOf(1f)
+    var cssZoom by mutableFloatStateOf(initialZoomPercent / 100f)
 
     /** The WebView scale that means 100% on this device (it starts at the display density). */
     var baseScale = 1f

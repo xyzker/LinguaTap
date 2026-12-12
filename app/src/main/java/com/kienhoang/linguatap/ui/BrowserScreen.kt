@@ -29,7 +29,6 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,9 +93,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -122,6 +123,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.kienhoang.linguatap.R
+import com.kienhoang.linguatap.data.DEFAULT_ZOOM_PERCENT
 import com.kienhoang.linguatap.util.HOME_URL
 import com.kienhoang.linguatap.util.cleanPageTitle
 import com.kienhoang.linguatap.util.displayAddress
@@ -155,13 +157,13 @@ internal fun BrowserScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val lookup by viewModel.lookup.collectAsStateWithLifecycle()
     val learnMode by viewModel.learnMode.collectAsStateWithLifecycle()
+    val fullscreen by viewModel.fullscreen.collectAsStateWithLifecycle()
     val entries by viewModel.vocabularyEntries.collectAsStateWithLifecycle()
     val bookmarkPages by viewModel.bookmarkPages.collectAsStateWithLifecycle()
     val openUrlRequest by viewModel.openUrlRequest.collectAsStateWithLifecycle()
 
     var addressField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var editing by remember { mutableStateOf(false) }
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
     var bookmarksOpen by rememberSaveable { mutableStateOf(false) }
     val customView = remember { mutableStateOf<WebCustomView?>(null) }
@@ -316,7 +318,7 @@ internal fun BrowserScreen(
         current?.callback?.onCustomViewHidden()
     }
 
-    fun createTab(rawUrl: String): BrowserTab {
+    fun createTab(rawUrl: String, zoomPercent: Int = DEFAULT_ZOOM_PERCENT): BrowserTab {
         val start = if (isHomeUrl(rawUrl) || shouldStayInside(rawUrl)) rawUrl else HOME_URL
         val webView =
             WebView(context).apply {
@@ -328,7 +330,13 @@ internal fun BrowserScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
             }
-        val tab = BrowserTab(id = tabIds.incrementAndGet(), webView = webView, initialUrl = start)
+        val tab =
+            BrowserTab(
+                id = tabIds.incrementAndGet(),
+                webView = webView,
+                initialUrl = start,
+                initialZoomPercent = zoomPercent,
+            )
         tab.baseScale = context.resources.displayMetrics.density
         webView.apply {
             setBackgroundColor(backgroundColor.toArgb())
@@ -536,13 +544,25 @@ internal fun BrowserScreen(
     val tabsState =
         remember {
             val restored = viewModel.restoredSession()
-            val urls =
+            // Keep each page's zoom beside its URL, so a cold start looks like the last visit.
+            val restoredTabs =
                 restored?.urls
                     .orEmpty()
-                    .filter { isHomeUrl(it) || shouldStayInside(it) }
+                    .mapIndexedNotNull { index, url ->
+                        if (isHomeUrl(url) || shouldStayInside(url)) {
+                            url to (restored?.zoomAt(index) ?: DEFAULT_ZOOM_PERCENT)
+                        } else {
+                            null
+                        }
+                    }
                     .take(MAX_BROWSER_TABS)
-                    .ifEmpty { listOf(HOME_URL) }
-            BrowserTabsState(urls.map(::createTab), restored?.activeIndex ?: 0)
+            val initialTabs =
+                if (restoredTabs.isEmpty()) {
+                    listOf(createTab(HOME_URL, DEFAULT_ZOOM_PERCENT))
+                } else {
+                    restoredTabs.map { (url, zoom) -> createTab(url, zoom) }
+                }
+            BrowserTabsState(initialTabs, restored?.activeIndex ?: 0)
         }
 
     val activeTab = tabsState.active
@@ -582,7 +602,7 @@ internal fun BrowserScreen(
         keyboard?.hide()
         viewModel.closeLookup()
         editing = false
-        tabsState.add(createTab(HOME_URL))
+        tabsState.add(createTab(HOME_URL, tabsState.active?.zoomPercent ?: DEFAULT_ZOOM_PERCENT))
         addressField = TextFieldValue("")
     }
 
@@ -595,7 +615,7 @@ internal fun BrowserScreen(
         keyboard?.hide()
         viewModel.closeLookup()
         editing = false
-        fullscreen = false
+        viewModel.setFullscreen(false)
         tabsState.activate(id)
         addressField = TextFieldValue(displayAddress(tabsState.active?.url))
         tabsOpen = false
@@ -603,14 +623,14 @@ internal fun BrowserScreen(
 
     fun closeTab(id: Long) {
         val wasActive = id == tabsState.activeId
-        if (tabsState.close(id) == null) return
+        val closed = tabsState.close(id) ?: return
         if (wasActive) {
             viewModel.closeLookup()
             hideCustomView()
             addressField = TextFieldValue(displayAddress(tabsState.active?.url))
         }
         if (tabsState.tabs.isEmpty()) {
-            tabsState.add(createTab(HOME_URL))
+            tabsState.add(createTab(HOME_URL, closed.zoomPercent))
             addressField = TextFieldValue("")
         }
     }
@@ -690,9 +710,10 @@ internal fun BrowserScreen(
     }
 
     val sessionUrls = tabsState.tabs.map { it.url }
-    LaunchedEffect(sessionUrls, tabsState.activeId) {
+    val sessionZooms = tabsState.tabs.map { it.zoomPercent }
+    LaunchedEffect(sessionUrls, sessionZooms, tabsState.activeId) {
         val index = tabsState.tabs.indexOfFirst { it.id == tabsState.activeId }.coerceAtLeast(0)
-        viewModel.saveSession(sessionUrls, index)
+        viewModel.saveSession(sessionUrls, sessionZooms, index)
     }
 
     LaunchedEffect(openUrlRequest) {
@@ -739,7 +760,7 @@ internal fun BrowserScreen(
             // walks the page history first, and only leaves full screen once the page has
             // nowhere left to go. The exit button stays available at all times.
             activeTab?.webView?.canGoBack() == true -> activeTab.webView.goBack()
-            fullscreen -> fullscreen = false
+            fullscreen -> viewModel.setFullscreen(false)
             else -> activity?.finish()
         }
     }
@@ -781,6 +802,11 @@ internal fun BrowserScreen(
                     bookmarked = bookmarked,
                     onToggleBookmark = {
                         viewModel.toggleBookmark(currentUrl, tabsState.active?.title.orEmpty())
+                    },
+                    onToggleFullscreen = {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        viewModel.setFullscreen(true)
                     },
                 )
 
@@ -824,7 +850,7 @@ internal fun BrowserScreen(
                 )
                 if (fullscreen) {
                     ExitFullscreenButton(
-                        onClick = { fullscreen = false },
+                        onClick = { viewModel.setFullscreen(false) },
                         modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
                     )
                 }
@@ -836,7 +862,6 @@ internal fun BrowserScreen(
                     canGoForward = activeTab?.canGoForward == true,
                     loading = loading,
                     tabCount = tabsState.tabs.size,
-                    vocabularyCount = entries.size,
                     learnMode = learnMode,
                     zoomPercent = activeTab?.zoomPercent ?: 100,
                     onBack = { activeTab?.webView?.let { if (it.canGoBack()) it.goBack() } },
@@ -872,7 +897,7 @@ internal fun BrowserScreen(
                     onFullscreen = {
                         focusManager.clearFocus()
                         keyboard?.hide()
-                        fullscreen = true
+                        viewModel.setFullscreen(true)
                     },
                     onCloseTab = { activeTab?.let { closeTab(it.id) } },
                     onToggleLearnMode = viewModel::toggleLearnMode,
@@ -1004,6 +1029,7 @@ private fun BrowserTopBar(
     bookmarkable: Boolean,
     bookmarked: Boolean,
     onToggleBookmark: () -> Unit,
+    onToggleFullscreen: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val addressBarLabel = stringResource(R.string.address_bar)
@@ -1104,35 +1130,34 @@ private fun BrowserTopBar(
                 }
             }
 
-            Surface(
-                onClick = onToggleLearnMode,
-                shape = RoundedCornerShape(50),
-                color = if (learnMode) colors.primaryContainer else colors.surfaceVariant,
-                contentColor = if (learnMode) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                border = if (learnMode) BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)) else null,
-                modifier =
-                    Modifier
-                        .height(42.dp)
-                        .semantics {
-                            contentDescription = learnLabel
-                        },
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Text(
-                        stringResource(R.string.learn_mode),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    Box(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier =
                         Modifier
-                            .size(6.dp)
-                            .background(if (learnMode) colors.primary else colors.outline, CircleShape),
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (learnMode) colors.primaryContainer else Color.Transparent)
+                            .clickable(onClick = onToggleLearnMode)
+                            .semantics { contentDescription = learnLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Translate,
+                        contentDescription = null,
+                        tint = if (learnMode) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                IconButton(
+                    onClick = onToggleFullscreen,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.Fullscreen,
+                        contentDescription = stringResource(R.string.fullscreen),
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -1146,7 +1171,6 @@ private fun BrowserBottomBar(
     canGoForward: Boolean,
     loading: Boolean,
     tabCount: Int,
-    vocabularyCount: Int,
     learnMode: Boolean,
     zoomPercent: Int,
     onBack: () -> Unit,
@@ -1201,10 +1225,10 @@ private fun BrowserBottomBar(
                     onClick = onBookmarks,
                     modifier = Modifier.weight(1f),
                 )
-                BadgedBrowserAction(
+                BrowserAction(
                     icon = Icons.AutoMirrored.Outlined.MenuBook,
                     label = stringResource(R.string.open_vocabulary),
-                    badgeCount = vocabularyCount,
+                    enabled = true,
                     onClick = onVocabulary,
                     modifier = Modifier.weight(1f),
                 )
