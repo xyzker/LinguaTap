@@ -1,2 +1,0 @@
-- install app: adb install -r app/build/outputs/apk/debug/app-debug.apk 2>&1
-- can use adb to test android phone
