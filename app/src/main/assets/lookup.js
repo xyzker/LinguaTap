@@ -4,9 +4,10 @@
  * It does three things, and nothing else:
  *   1. In Learn mode, a tap on ordinary text resolves the English word under
  *      the finger and hands it to the app through the LinguaTap bridge.
- *   2. A selection in Learn mode offers a small "Look up" pill for phrases.
- *   3. The tapped word is painted with a lightweight overlay made of <div>s;
- *      no page node is ever wrapped, moved or given a class.
+ *   2. Selecting multiple words in Learn mode expands the selection to whole
+ *      words and opens the lookup automatically (single words stay tap-triggered).
+ *   3. The tapped word or selected phrase is painted with a lightweight overlay
+ *      made of <div>s; no page node is ever wrapped, moved or given a class.
  *
  * Links, buttons, form fields and contenteditable text are never claimed, so a
  * page keeps working normally while Learn mode is on.
@@ -50,6 +51,9 @@
 
   var MAX_QUERY_CHARS = 80;
   var MAX_QUERY_WORDS = 10;
+  // Wait for the selection handles to settle before opening the card on Android WebView,
+  // which keeps firing selectionchange while a handle is dragged.
+  var SELECTION_LOOKUP_DELAY_MS = 320;
 
   // Latin letters plus the apostrophes and hyphens that belong inside words.
   var WORD_CHAR = /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF'\u2019\u2011\-]/;
@@ -57,9 +61,8 @@
 
   var learnMode = false;
   var marks = [];
-  var pill = null;
-  var pillSelection = null;
-  var pillTimer = 0;
+  var selectionTimer = 0;
+  var lastSelectionLookup = null;
 
   function isEditable(el) {
     if (!el) return false;
@@ -93,6 +96,29 @@
     clean = words.join(' ');
     if (clean.length > MAX_QUERY_CHARS) clean = clean.slice(0, MAX_QUERY_CHARS);
     return clean;
+  }
+
+  /**
+   * Expands a [start, end) slice of text to whole words when either edge falls inside a word.
+   * Used to snap a drag selection before it is looked up.
+   */
+  function expandWordBoundaries(text, start, end) {
+    var source = String(text == null ? '' : text);
+    var length = source.length;
+    var from = start == null ? 0 : Math.max(0, Math.min(length, start));
+    var to = end == null ? from : Math.max(0, Math.min(length, end));
+    if (to < from) {
+      var swap = from;
+      from = to;
+      to = swap;
+    }
+    if (from < length && WORD_CHAR.test(source.charAt(from))) {
+      while (from > 0 && WORD_CHAR.test(source.charAt(from - 1))) from -= 1;
+    }
+    if (to > 0 && WORD_CHAR.test(source.charAt(to - 1))) {
+      while (to < length && WORD_CHAR.test(source.charAt(to))) to += 1;
+    }
+    return { start: from, end: to };
   }
 
   // ---- The caret under a point --------------------------------------------
@@ -313,7 +339,7 @@
     return false;
   }
 
-  // ---- The sentence around the word --------------------------------------
+  // ---- The sentence around the word or selection --------------------------
 
   var BLOCK_TAGS = /^(P|LI|TD|TH|DD|DT|BLOCKQUOTE|FIGCAPTION|ARTICLE|SECTION|DIV|H1|H2|H3|H4|H5|H6|PRE|MAIN|ASIDE|HEADER|FOOTER|ADDRESS)$/;
   var TERMINATOR = /[.!?\u3002\uFF01\uFF1F]+["'\u201D\u2019\u0029\u005D]*(?=\s|$)/g;
@@ -338,30 +364,8 @@
     return ABBREVIATIONS.test(text.slice(Math.max(0, match.index - 12), match.index + 1));
   }
 
-  function sentenceAround(info) {
-    if (!info || !info.node) return '';
-    var container = blockContainer(info.node);
-    if (!container) return '';
-    var walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
-    var pieces = [];
-    var total = 0;
-    var start = -1;
-    var end = -1;
-    var node;
-    while ((node = walker.nextNode())) {
-      var text = node.nodeValue || '';
-      if (!text) continue;
-      if (node === info.node) {
-        start = total + info.start;
-        end = total + info.end;
-      }
-      pieces.push(text);
-      total += text.length;
-    }
-    if (start < 0) return '';
-    var joined = pieces.join('');
+  function sentenceFromJoined(joined, start, end) {
     if (!joined) return '';
-
     // A decimal point or a known abbreviation is not a sentence end.
     var sentenceStart = 0;
     var match;
@@ -383,17 +387,80 @@
       break;
     }
 
-    var sentence = joined.slice(sentenceStart, sentenceEnd);
-    sentence = collapseSpace(sentence);
+    var sentence = collapseSpace(joined.slice(sentenceStart, sentenceEnd));
     if (!sentence || sentence.length < 2) return '';
     if (sentence.length > 320) {
-      // Keep a readable window around the tapped word rather than a whole paragraph.
+      // Keep a readable window around the word rather than a whole paragraph.
       var localStart = Math.max(0, start - sentenceStart - 120);
       var localEnd = Math.min(joined.length, end - sentenceStart + 120);
-      sentence = collapseSpace(joined.slice(sentenceStart + localStart, sentenceStart + localEnd));
+      sentence = collapseSpace(
+        joined.slice(sentenceStart + localStart, sentenceStart + localEnd)
+      );
       if (sentence.length > 320) sentence = sentence.slice(0, 317) + '\u2026';
     }
     return sentence;
+  }
+
+  function sentenceAround(info) {
+    if (!info || !info.node) return '';
+    var container = blockContainer(info.node);
+    if (!container) return '';
+    var walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+    var pieces = [];
+    var total = 0;
+    var start = -1;
+    var end = -1;
+    var node;
+    while ((node = walker.nextNode())) {
+      var text = node.nodeValue || '';
+      if (!text) continue;
+      if (node === info.node) {
+        start = total + info.start;
+        end = total + info.end;
+      }
+      pieces.push(text);
+      total += text.length;
+    }
+    if (start < 0) return '';
+    return sentenceFromJoined(pieces.join(''), start, end);
+  }
+
+  function sentenceAroundRange(range) {
+    try {
+      var block = blockContainer(range.startContainer);
+      if (!block) return '';
+      var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+      var pieces = [];
+      var node;
+      var joinedLength = 0;
+      while ((node = walker.nextNode())) {
+        if (node.nodeValue) {
+          pieces.push(node.nodeValue);
+          joinedLength += node.nodeValue.length;
+        }
+      }
+      var joined = pieces.join('');
+      if (!joined) return '';
+
+      var beforeStart = document.createRange();
+      beforeStart.setStart(block, 0);
+      beforeStart.setEnd(range.startContainer, range.startOffset);
+      var start = Math.min(beforeStart.toString().length, joinedLength);
+
+      var end;
+      if (block.contains(range.endContainer)) {
+        var beforeEnd = document.createRange();
+        beforeEnd.setStart(block, 0);
+        beforeEnd.setEnd(range.endContainer, range.endOffset);
+        end = Math.min(beforeEnd.toString().length, joinedLength);
+      } else {
+        end = Math.min(joinedLength, start + range.toString().length);
+      }
+      if (end < start) end = start;
+      return sentenceFromJoined(joined, start, end);
+    } catch (e) {
+      return '';
+    }
   }
 
   // ---- Paint and send -----------------------------------------------------
@@ -445,9 +512,11 @@
   function paint(info) {
     clearMarks();
     try {
-      var range = document.createRange();
-      range.setStart(info.node, info.start);
-      range.setEnd(info.node, info.end);
+      var range = info.range || document.createRange();
+      if (!info.range) {
+        range.setStart(info.node, info.start);
+        range.setEnd(info.node, info.end);
+      }
       var rects = range.getClientRects();
       var target = document.documentElement || document.body;
       var space = overlaySpace();
@@ -506,7 +575,7 @@
   function send(info) {
     var payload = {
       word: clipQuery(info.word),
-      sentence: sentenceAround(info),
+      sentence: info.range ? sentenceAroundRange(info.range) : sentenceAround(info),
       url: location.href,
       title: document.title || '',
       rect: info.rect || null,
@@ -553,7 +622,8 @@
 
     event.preventDefault();
     event.stopPropagation();
-    hidePill();
+    cancelSelectionLookup();
+    lastSelectionLookup = null;
     lookup(info, event.clientX, event.clientY);
   }
 
@@ -564,147 +634,230 @@
     return !!(el && el.closest && el.closest('[data-linguatap-ui]'));
   }
 
+  function blockTextModel(block) {
+    var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    var pieces = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      var text = node.nodeValue || '';
+      if (!text) continue;
+      nodes.push(node);
+      pieces.push(text);
+    }
+    return { block: block, nodes: nodes, joined: pieces.join('') };
+  }
+
+  function blockOffsetAt(model, container, offset) {
+    try {
+      var range = document.createRange();
+      range.setStart(model.block, 0);
+      range.setEnd(container, offset);
+      return Math.min(model.joined.length, range.toString().length);
+    } catch (e) {
+      return -1;
+    }
+  }
+
+  function blockPositionAt(model, offset) {
+    var nodes = model.nodes;
+    if (!nodes.length) return null;
+    if (offset <= 0) return { node: nodes[0], offset: 0 };
+    var total = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var length = (nodes[i].nodeValue || '').length;
+      if (offset <= total + length) return { node: nodes[i], offset: offset - total };
+      total += length;
+    }
+    var last = nodes[nodes.length - 1];
+    return { node: last, offset: (last.nodeValue || '').length };
+  }
+
+  /** Pulls selection edges that fall inside a word out to the whole word. */
+  function snapRangeToWords(range) {
+    var before;
+    try {
+      before = range.toString();
+    } catch (e) {
+      return false;
+    }
+    var startBlock = blockContainer(range.startContainer);
+    var endBlock = blockContainer(range.endContainer);
+    if (!startBlock && !endBlock) return false;
+    var changed = false;
+    try {
+      var startModel = startBlock ? blockTextModel(startBlock) : null;
+      var endModel = endBlock
+        ? endBlock === startBlock
+          ? startModel
+          : blockTextModel(endBlock)
+        : null;
+      var startOffset = startModel
+        ? blockOffsetAt(startModel, range.startContainer, range.startOffset)
+        : -1;
+      var endOffset = endModel
+        ? blockOffsetAt(endModel, range.endContainer, range.endOffset)
+        : -1;
+      if (startModel && endModel && startModel === endModel && startOffset >= 0 && endOffset >= 0) {
+        var bounds = expandWordBoundaries(startModel.joined, startOffset, endOffset);
+        if (bounds.start !== startOffset) {
+          var startPos = blockPositionAt(startModel, bounds.start);
+          if (startPos) {
+            range.setStart(startPos.node, startPos.offset);
+            changed = true;
+          }
+        }
+        if (bounds.end !== endOffset) {
+          var endPos = blockPositionAt(startModel, bounds.end);
+          if (endPos) {
+            range.setEnd(endPos.node, endPos.offset);
+            changed = true;
+          }
+        }
+      } else {
+        if (startModel && startOffset >= 0) {
+          var startBounds = expandWordBoundaries(startModel.joined, startOffset, startOffset);
+          if (startBounds.start !== startOffset) {
+            var startOnly = blockPositionAt(startModel, startBounds.start);
+            if (startOnly) {
+              range.setStart(startOnly.node, startOnly.offset);
+              changed = true;
+            }
+          }
+        }
+        if (endModel && endOffset >= 0) {
+          var endBounds = expandWordBoundaries(endModel.joined, endOffset, endOffset);
+          if (endBounds.end !== endOffset) {
+            var endOnly = blockPositionAt(endModel, endBounds.end);
+            if (endOnly) {
+              range.setEnd(endOnly.node, endOnly.offset);
+              changed = true;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      return false;
+    }
+    if (!changed) return false;
+    try {
+      return range.toString() !== before;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function rangesEqual(a, b) {
+    if (!a || !b) return false;
+    try {
+      return (
+        a.compareBoundaryPoints(Range.START_TO_START, b) === 0 &&
+        a.compareBoundaryPoints(Range.END_TO_END, b) === 0
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
   function selectionInfo() {
     if (!learnMode) return null;
     var selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
     var range = selection.getRangeAt(0);
-    var text = clipQuery(selection.toString());
-    if (!text || !LETTER.test(text)) return null;
     if (isUiNode(selection.anchorNode) || isUiNode(selection.focusNode)) return null;
     var anchorEl = selection.anchorNode && (selection.anchorNode.nodeType === 3
       ? selection.anchorNode.parentElement : selection.anchorNode);
     if (isEditable(anchorEl) || isPageChrome(anchorEl)) return null;
-    return { text: text, range: range };
-  }
 
-  function hidePill() {
-    if (pillTimer) {
-      clearTimeout(pillTimer);
-      pillTimer = 0;
-    }
-    if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
-    pill = null;
-    pillSelection = null;
-  }
-
-  function positionPill(box) {
-    if (!pill) return;
-    // The pill lives inside the (possibly zoomed) root, so it counter-zooms itself back
-    // to its own size on screen and keeps its offsets in the space the rect is measured
-    // in; without that, a page at 200% drew a 192px-wide pill far from the selection.
-    var space = overlaySpace();
-    pill.style.zoom = String(1 / space.scale);
-    var width = 96;
-    var height = 38;
-    var margin = 8;
-    var left = box.left + box.width / 2 - width / 2;
-    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
-    var top = box.bottom + 10;
-    if (top + height > window.innerHeight - margin) top = box.top - height - 10;
-    if (top < margin) top = margin;
-    pill.style.left = left + 'px';
-    pill.style.top = top + 'px';
-  }
-
-  function showPill(info) {
-    if (!pill) {
-      pill = document.createElement('button');
-      pill.type = 'button';
-      pill.setAttribute('data-linguatap-ui', '');
-      pill.textContent = 'Look up';
-      pill.style.cssText =
-        'position:fixed;z-index:2147483647;width:96px;height:38px;' +
-        'border:0;border-radius:19px;padding:0 14px;' +
-        'background:#0f6d6a;color:#ffffff;' +
-        'font:600 14px/38px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;' +
-        'letter-spacing:0.2px;box-shadow:0 4px 16px rgba(0,0,0,0.28);' +
-        'cursor:pointer;-webkit-tap-highlight-color:transparent;' +
-        'touch-action:manipulation;';
-      var handled = 0;
-      function activate(event) {
-        if (event) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-        }
-        // pointerdown can arrive just before the tap collapses the selection, and
-        // click can arrive just after; the snapshot makes either path safe.
-        var now = Date.now();
-        if (now - handled < 400) return;
-        handled = now;
-        var current = pillSelection;
-        if (!current) {
-          hidePill();
-          return;
-        }
-        var info = { word: current.text, node: current.range.startContainer };
-        try {
-          info.start = current.range.startOffset;
-          info.end = info.start + current.text.length;
-        } catch (e) {
-          info.start = 0;
-          info.end = current.text.length;
-        }
-        info.rect = rectOfRange(current.range);
-        hidePill();
-        clearMarks();
-        if (window.getSelection) {
-          try { window.getSelection().removeAllRanges(); } catch (e) { /* noop */ }
-        }
-        send(info);
+    // Partial-word drags become whole-word selections (visual selection included).
+    if (snapRangeToWords(range)) {
+      try {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } catch (e) {
+        // The snapped range still describes the same phrase.
       }
-      pill.addEventListener('pointerdown', activate, true);
-      pill.addEventListener('mousedown', activate, true);
-      pill.addEventListener('click', activate, true);
-      document.documentElement.appendChild(pill);
     }
-    pillSelection = info;
-    pill.style.display = 'block';
-    var box = info.range.getBoundingClientRect();
-    pill.style.left = '8px';
-    pill.style.top = '8px';
-    positionPill(box);
+
+    var rawText = '';
+    try {
+      rawText = range.toString();
+    } catch (e) {
+      rawText = '';
+    }
+    var text = clipQuery(rawText);
+    if (!text || !LETTER.test(text)) return null;
+    return { text: text, rawText: rawText, range: range };
   }
 
-  function schedulePill() {
-    if (!learnMode) {
-      hidePill();
-      return;
+  function cancelSelectionLookup() {
+    if (selectionTimer) {
+      clearTimeout(selectionTimer);
+      selectionTimer = 0;
     }
-    if (pillTimer) clearTimeout(pillTimer);
-    // Do not remove an existing pill immediately: the same tap that collapses the
-    // selection is often the tap that activates the pill. Let click fire first.
-    pillTimer = setTimeout(function () {
-      pillTimer = 0;
+  }
+
+  function clearSelectionLookupState() {
+    cancelSelectionLookup();
+    lastSelectionLookup = null;
+  }
+
+  function isSelectionLookupSent(info) {
+    if (!lastSelectionLookup) return false;
+    return lastSelectionLookup.text === info.text &&
+      rangesEqual(lastSelectionLookup.range, info.range);
+  }
+
+  function sendSelectionLookup(info) {
+    var cloneRange = null;
+    try {
+      cloneRange = info.range.cloneRange();
+    } catch (e) {
+      cloneRange = info.range;
+    }
+    var rect = rectOfRange(cloneRange);
+    if (!rect) return false;
+    lastSelectionLookup = { text: info.text, range: cloneRange.cloneRange() };
+    paint({ range: cloneRange });
+    send({ word: info.text, range: cloneRange, rect: rect });
+    return true;
+  }
+
+  function scheduleSelectionLookup(delay) {
+    if (!learnMode) return;
+    cancelSelectionLookup();
+    selectionTimer = setTimeout(function () {
+      selectionTimer = 0;
+      if (!learnMode) return;
       var info = selectionInfo();
       if (!info) {
-        hidePill();
+        lastSelectionLookup = null;
         return;
       }
-      if (pill && pillSelection && pillSelection.text === info.text) {
-        pillSelection = info;
-        positionPill(info.range.getBoundingClientRect());
+      if (isSelectionLookupSent(info)) return;
+      // Single words stay tap-triggered; selecting several words opens the card.
+      if (collapseSpace(info.text).split(' ').length < 2) {
+        lastSelectionLookup = null;
         return;
       }
-      hidePill();
-      showPill(info);
-    }, 180);
+      sendSelectionLookup(info);
+    }, delay == null ? SELECTION_LOOKUP_DELAY_MS : delay);
   }
 
   function onSelectionChange() {
-    schedulePill();
+    if (!learnMode) return;
+    scheduleSelectionLookup();
   }
 
   // ---- Wiring -------------------------------------------------------------
 
   document.addEventListener('click', onDocumentClick, true);
   document.addEventListener('selectionchange', onSelectionChange);
-  document.addEventListener('touchend', function () { setTimeout(schedulePill, 80); }, { passive: true });
-  document.addEventListener('mouseup', function () { schedulePill(); });
-  window.addEventListener('scroll', function () { hidePill(); }, { passive: true });
-  window.addEventListener('pagehide', function () { hidePill(); clearMarks(); });
-  window.addEventListener('resize', function () { hidePill(); }, { passive: true });
+  document.addEventListener('touchend', function () { scheduleSelectionLookup(120); }, { passive: true });
+  document.addEventListener('mouseup', function () { scheduleSelectionLookup(); });
+  window.addEventListener('scroll', function () { cancelSelectionLookup(); }, { passive: true });
+  window.addEventListener('pagehide', function () { clearSelectionLookupState(); clearMarks(); });
+  window.addEventListener('resize', function () { cancelSelectionLookup(); }, { passive: true });
 
 
   // ---- Saved-word underlines ---------------------------------------------
@@ -881,23 +1034,20 @@
   window.__linguatapSetLearnMode = function (enabled) {
     learnMode = !!enabled;
     if (!learnMode) {
-      hidePill();
+      clearSelectionLookupState();
       clearMarks();
     }
   };
 
   window.__linguatapClearHighlight = function () {
+    clearSelectionLookupState();
     clearMarks();
-    hidePill();
   };
 
   window.__linguatapLookupSelection = function () {
     var info = selectionInfo();
     if (!info) return false;
-    var wordInfo = { word: info.text, node: info.range.startContainer };
-    try { wordInfo.start = info.range.startOffset; wordInfo.end = info.range.endOffset; } catch (e) { wordInfo.start = 0; wordInfo.end = 0; }
-    hidePill();
-    send(wordInfo);
-    return true;
+    cancelSelectionLookup();
+    return sendSelectionLookup(info);
   };
 })();

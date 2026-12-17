@@ -142,7 +142,8 @@ private data class WebCustomView(
 
 /**
  * The tabbed browser. Learn mode turns a tap on ordinary text into a lookup; links, buttons,
- * fields and editable regions keep their normal behavior. A selection offers a phrase lookup pill.
+ * fields and editable regions keep their normal behavior. Selecting multiple words expands the
+ * selection to whole words and opens the lookup card automatically.
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
