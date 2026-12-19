@@ -935,6 +935,7 @@ internal fun BrowserScreen(
                     loadInActive(bookmark.url, normalize = false)
                 },
                 onDelete = { viewModel.deleteBookmark(it.url) },
+                onMove = viewModel::moveBookmark,
             )
         }
 
@@ -1394,7 +1395,10 @@ private fun BadgedBrowserAction(
         BadgedBox(
             badge = {
                 if (badgeCount > 0) {
-                    Badge {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
                         Text(if (badgeCount > 99) "99+" else badgeCount.toString())
                     }
                 }

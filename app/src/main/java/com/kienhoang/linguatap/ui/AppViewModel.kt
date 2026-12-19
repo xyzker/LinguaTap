@@ -101,7 +101,7 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
 
     val vocabularyEntries = vocabulary.entries
 
-    /** Saved page bookmarks, newest first. */
+    /** Saved page bookmarks in the user's chosen order. */
     val bookmarkPages = bookmarks.bookmarks
 
     private val _openUrl = MutableStateFlow<UrlRequest?>(null)
@@ -237,6 +237,11 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     fun deleteBookmark(url: String) {
         bookmarks.delete(url)
         message(R.string.bookmark_removed)
+    }
+
+    /** Saves a dragged bookmark's new position in the list. */
+    fun moveBookmark(fromIndex: Int, toIndex: Int) {
+        bookmarks.move(fromIndex, toIndex)
     }
 
     fun restoredSession(): BrowserSession? = settings.restoredSession()

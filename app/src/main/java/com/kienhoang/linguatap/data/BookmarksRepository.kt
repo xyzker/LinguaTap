@@ -55,6 +55,21 @@ internal fun bookmarksToJson(bookmarks: List<Bookmark>): String =
         }
     }.toString()
 
+/** Returns [bookmarks] with the item at [fromIndex] moved to [toIndex]. */
+internal fun moveBookmark(
+    bookmarks: List<Bookmark>,
+    fromIndex: Int,
+    toIndex: Int,
+): List<Bookmark> {
+    if (fromIndex == toIndex || fromIndex !in bookmarks.indices || toIndex !in bookmarks.indices) {
+        return bookmarks
+    }
+    val next = bookmarks.toMutableList()
+    val moved = next.removeAt(fromIndex)
+    next.add(toIndex, moved)
+    return next
+}
+
 /** The bookmark list, kept in preferences. */
 internal class BookmarksRepository(
     context: Context,
@@ -88,6 +103,14 @@ internal class BookmarksRepository(
         val cleanUrl = url.trim()
         if (_bookmarks.value.none { it.url == cleanUrl }) return
         publish(_bookmarks.value.filterNot { it.url == cleanUrl })
+    }
+
+    /** Moves a bookmark to a new position in the list and saves the order. */
+    fun move(fromIndex: Int, toIndex: Int) {
+        val current = _bookmarks.value
+        val next = moveBookmark(current, fromIndex, toIndex)
+        if (next === current) return
+        publish(next)
     }
 
     private fun publish(list: List<Bookmark>) {

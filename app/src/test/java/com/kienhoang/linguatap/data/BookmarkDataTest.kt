@@ -48,4 +48,19 @@ class BookmarkDataTest {
         assertEquals("example.com", Bookmark("https://www.example.com/path").label)
         assertEquals("My page", Bookmark("https://example.com", "My page").label)
     }
+
+    @Test
+    fun movingABookmarkChangesTheOrder() {
+        val bookmarks =
+            listOf(
+                Bookmark("https://example.com/a", "A"),
+                Bookmark("https://example.com/b", "B"),
+                Bookmark("https://example.com/c", "C"),
+            )
+        assertEquals(listOf("B", "C", "A"), moveBookmark(bookmarks, 0, 2).map { it.title })
+        assertEquals(listOf("C", "A", "B"), moveBookmark(bookmarks, 2, 0).map { it.title })
+        assertEquals(bookmarks, moveBookmark(bookmarks, 1, 1))
+        assertEquals(bookmarks, moveBookmark(bookmarks, -1, 2))
+        assertEquals(bookmarks, moveBookmark(bookmarks, 0, 9))
+    }
 }

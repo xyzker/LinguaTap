@@ -37,6 +37,7 @@
     <string name="bookmark_added">Bookmark added</string>
     <string name="bookmark_removed">Bookmark removed</string>
     <string name="delete_bookmark">Delete bookmark</string>
+    <string name="reorder_bookmark">Drag to reorder bookmark</string>
     <string name="bookmarks_empty_title">No bookmarks yet</string>
     <string name="bookmarks_empty_body">Tap the star in the address bar to keep a page here.</string>
     <string name="bookmarks_empty_hint">Saved pages stay on this phone.</string>
